@@ -1,0 +1,180 @@
+@startuml VKR_SupportDesk_ClassDiagram
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+
+package "domain" {
+  enum TicketStatus {
+    New
+    InProgress
+    Resolved
+    Closed
+  }
+
+  enum TicketPriority {
+    Low
+    Medium
+    High
+    Critical
+  }
+
+  enum TicketCategory {
+    Network
+    Hardware
+    Software
+    Access
+    Other
+  }
+
+  class TicketComment <<struct>> {
+    +authorId : int
+    +authorName : string
+    +authorRole : string
+    +text : string
+    +timestamp : string
+  }
+
+  abstract class User {
+    -id : int
+    -name : string
+    -email : string
+    +getId() : int
+    +getName() : string
+    +getEmail() : string
+    +{abstract} getRole() : string
+    +{abstract} getDetails() : string
+  }
+
+  class Customer {
+    -organizationUnit : string
+    +getOrganizationUnit() : string
+    +getRole() : string
+    +getDetails() : string
+  }
+
+  class SupportEngineer {
+    -department : string
+    -specialization : TicketCategory
+    -activeTicketsCount : int
+    +getDepartment() : string
+    +getSpecialization() : TicketCategory
+    +getActiveTicketsCount() : int
+    +incrementLoad() : void
+    +decrementLoad() : void
+    +getRole() : string
+    +getDetails() : string
+  }
+
+  interface ITicketState {
+    +{abstract} getStatus() : TicketStatus
+    +{abstract} getName() : string
+    +{abstract} assign(ticket : Ticket&, engineer : shared_ptr<SupportEngineer>) : void
+    +{abstract} resolve(ticket : Ticket&, resolutionNote : string) : void
+    +{abstract} close(ticket : Ticket&) : void
+    +{abstract} reopen(ticket : Ticket&, reason : string) : void
+  }
+
+  abstract class TicketStateBase
+  class NewState
+  class InProgressState
+  class ResolvedState
+  class ClosedState
+
+  interface ITicketObserver {
+    +{abstract} onTicketCreated(ticket : Ticket) : void
+    +{abstract} onTicketAssigned(ticket : Ticket, engineer : SupportEngineer) : void
+    +{abstract} onTicketStatusChanged(ticket : Ticket, oldStatus : TicketStatus, newStatus : TicketStatus) : void
+  }
+
+  class Ticket {
+    -id : int
+    -title : string
+    -description : string
+    -priority : TicketPriority
+    -category : TicketCategory
+    -createdAt : string
+    -resolutionNote : string
+    -author : shared_ptr<const Customer>
+    -assignee : shared_ptr<SupportEngineer>
+    -state : unique_ptr<ITicketState>
+    -comments : vector<TicketComment>
+    -observers : vector<shared_ptr<ITicketObserver>>
+    +assignEngineer(engineer : shared_ptr<SupportEngineer>) : void
+    +resolve(note : string) : void
+    +close() : void
+    +reopen(reason : string) : void
+    +addComment(commenter : User, text : string) : void
+  }
+}
+
+package "services" {
+  interface IAssignmentStrategy {
+    +{abstract} selectEngineer(ticket : Ticket, engineers : vector<shared_ptr<SupportEngineer>>) : shared_ptr<SupportEngineer>
+  }
+  class SpecializationFirstStrategy
+  class LeastLoadedStrategy
+
+  interface ITicketRepository {
+    +{abstract} save(ticket : shared_ptr<Ticket>) : void
+    +{abstract} findById(id : int) : shared_ptr<Ticket>
+    +{abstract} findAll() : vector<shared_ptr<Ticket>>
+    +{abstract} findByStatus(status : TicketStatus) : vector<shared_ptr<Ticket>>
+  }
+  class InMemoryTicketRepository
+
+  class EmailNotificationObserver
+  class AuditLogObserver
+
+  class SupportDeskService {
+    -repository : shared_ptr<ITicketRepository>
+    -assignmentStrategy : shared_ptr<IAssignmentStrategy>
+    -engineers : vector<shared_ptr<SupportEngineer>>
+    -defaultObservers : vector<shared_ptr<ITicketObserver>>
+    +createTicket(...) : shared_ptr<Ticket>
+    +autoAssignTicket(ticketId : int) : shared_ptr<SupportEngineer>
+    +resolveTicket(ticketId : int, note : string) : void
+    +closeTicket(ticketId : int) : void
+    +reopenTicket(ticketId : int, reason : string) : void
+  }
+}
+
+package "presentation" {
+  class ConsoleTicketPrinter {
+    +printUser(user : User) : void
+    +printUsers(users : vector<shared_ptr<User>>) : void
+    +printTicket(ticket : Ticket) : void
+    +printTicketList(tickets : vector<shared_ptr<Ticket>>) : void
+  }
+}
+
+User <|-- Customer
+User <|-- SupportEngineer
+ITicketState <|.. TicketStateBase
+TicketStateBase <|-- NewState
+TicketStateBase <|-- InProgressState
+TicketStateBase <|-- ResolvedState
+TicketStateBase <|-- ClosedState
+
+ITicketObserver <|.. EmailNotificationObserver
+ITicketObserver <|.. AuditLogObserver
+IAssignmentStrategy <|.. SpecializationFirstStrategy
+IAssignmentStrategy <|.. LeastLoadedStrategy
+ITicketRepository <|.. InMemoryTicketRepository
+
+Ticket "1" *-- "1" ITicketState : state
+Ticket "1" *-- "0..*" TicketComment : comments
+Ticket "0..*" --> "1" Customer : author
+Ticket "0..*" --> "0..1" SupportEngineer : assignee
+Ticket "1" o-- "0..*" ITicketObserver : observers
+Ticket --> TicketStatus
+Ticket --> TicketPriority
+Ticket --> TicketCategory
+
+SupportDeskService o-- "1" ITicketRepository
+SupportDeskService o-- "1" IAssignmentStrategy
+SupportDeskService o-- "0..*" SupportEngineer
+SupportDeskService o-- "0..*" ITicketObserver
+SupportDeskService ..> Ticket
+InMemoryTicketRepository o-- "0..*" Ticket
+ConsoleTicketPrinter ..> User
+ConsoleTicketPrinter ..> Ticket
+@enduml
